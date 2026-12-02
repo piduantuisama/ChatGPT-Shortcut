@@ -1,0 +1,62 @@
+name: Deploy AiShort to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: yarn
+      - uses: actions/configure-pages@v5
+        id: pages
+      - run: yarn install --frozen-lockfile --non-interactive
+      - name: Build AiShort for the Pages path
+        env:
+          PAGES_ORIGIN: ${{ steps.pages.outputs.origin }}
+          PAGES_BASE: ${{ steps.pages.outputs.base_path }}/
+          SKIP_GIT_INFO: 'true'
+        run: |
+          sed -i \
+            -e "s|^  url: .*|  url: '$PAGES_ORIGIN',|" \
+            -e "s|^  baseUrl: .*|  baseUrl: '$PAGES_BASE',|" \
+            -e "s|href: \"/manifest.webmanifest\"|href: \"${PAGES_BASE}manifest.webmanifest\"|" \
+            -e "s|href: \"/img/logo.png\"|href: \"${PAGES_BASE}img/logo.png\"|" \
+            docusaurus.config.js
+          yarn build
+          test -s build/index.html
+          grep -Fq "${PAGES_BASE}assets/" build/index.html
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
